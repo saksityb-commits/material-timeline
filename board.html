@@ -1,0 +1,711 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Project Timeline Board</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: { extend: { fontFamily: { sans: ['Inter', 'sans-serif'] } } }
+    }
+  </script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      font-family: 'Inter', sans-serif;
+      min-height: 100vh;
+      background: #ffffff;
+    }
+
+    .gantt-bar {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      height: 28px;
+      border-radius: 6px;
+      cursor: default;
+      transition: filter 0.15s;
+      display: flex;
+      align-items: center;
+      padding: 0 8px;
+      white-space: nowrap;
+      overflow: hidden;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.25);
+      min-width: 6px;
+    }
+    .gantt-bar:hover { filter: brightness(1.15); }
+    .gantt-bar span {
+      font-size: 11px;
+      font-weight: 600;
+      color: #fff;
+      text-shadow: 0 1px 2px rgba(0,0,0,0.4);
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .gantt-point {
+      position: absolute;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      border: 3px solid #fff;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.35);
+      cursor: default;
+    }
+    .gantt-point:hover { filter: brightness(1.2); }
+
+    .today-line {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: #f43f5e;
+      z-index: 10;
+      pointer-events: none;
+    }
+    .today-label {
+      position: absolute;
+      top: -22px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #f43f5e;
+      color: #fff;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 4px;
+      white-space: nowrap;
+    }
+
+    .chart-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+    .gantt-row:hover .gantt-row-bg { background: rgba(0,0,0,0.03); }
+
+    .chart-scroll::-webkit-scrollbar { height: 6px; }
+    .chart-scroll::-webkit-scrollbar-track { background: rgba(0,0,0,0.05); border-radius: 3px; }
+    .chart-scroll::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.15); border-radius: 3px; }
+
+    .name-cell {
+      height: 52px;
+      display: flex;
+      align-items: center;
+    }
+    .name-cell-sep {
+      border-bottom: 1px solid rgba(0,0,0,0.06);
+    }
+
+    #projectTable td { padding: 10px 16px 10px 0; }
+    #projectTable tr { border-bottom: 1px solid rgba(0,0,0,0.06); }
+    #projectTable tr:last-child { border-bottom: none; }
+
+    .dot {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      margin-right: 8px;
+    }
+  </style>
+</head>
+
+<body class="text-slate-800 py-8 px-4 bg-white">
+
+  <!-- Header -->
+  <div class="max-w-6xl mx-auto mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <div class="flex items-center gap-3">
+      <div class="w-12 h-12 rounded-2xl flex items-center justify-center text-2xl shadow-lg flex-shrink-0"
+           style="background: linear-gradient(135deg, #7c3aed, #4f46e5);">
+        📋
+      </div>
+      <div>
+        <h1 class="text-2xl font-extrabold tracking-tight">Project Timeline Board</h1>
+        <p class="text-sm text-slate-500">Overview of all project timelines</p>
+      </div>
+    </div>
+    <div class="flex gap-2 flex-shrink-0">
+      <button onclick="openCreateModal()"
+         class="px-4 py-2.5 rounded-xl text-white text-sm font-bold transition"
+         style="background: linear-gradient(135deg,#7c3aed,#4f46e5); box-shadow:0 4px 14px rgba(124,58,237,0.4);">
+        + New Project
+      </button>
+    </div>
+  </div>
+
+  <!-- Main card -->
+  <div id="mainCard" class="max-w-6xl mx-auto bg-white rounded-3xl shadow-xl overflow-hidden border border-slate-200">
+
+    <!-- Loading -->
+    <div id="loadingState" class="flex items-center justify-center py-24 gap-3">
+      <svg class="animate-spin w-6 h-6 text-violet-400" viewBox="0 0 24 24" fill="none">
+        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
+        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"/>
+      </svg>
+      <span class="text-slate-400">Loading...</span>
+    </div>
+
+    <!-- Empty state -->
+    <div id="emptyState" class="hidden flex-col items-center justify-center py-24 text-center px-6">
+      <div class="text-6xl mb-4">📭</div>
+      <p class="text-slate-600 text-lg font-semibold mb-2">No projects yet</p>
+      <p class="text-slate-400 text-sm mb-6">Create your first project to see the timeline</p>
+      <button onclick="openCreateModal()"
+         class="px-6 py-3 rounded-xl text-white font-bold text-sm"
+         style="background: linear-gradient(135deg,#7c3aed,#4f46e5);">
+        + Create First Project
+      </button>
+    </div>
+
+    <!-- Board content -->
+    <div id="boardContent" class="hidden">
+
+      <!-- Legend -->
+      <div id="legend" class="px-6 pt-5 pb-3 flex flex-wrap gap-x-5 gap-y-2 border-b border-slate-200"></div>
+
+      <!-- Gantt: fixed left name column + scrollable chart -->
+      <div class="flex">
+
+        <!-- Fixed left columns: project + product -->
+        <div class="flex flex-shrink-0 border-r border-slate-200">
+
+          <!-- Project name column -->
+          <div class="border-r border-slate-200" style="width:160px;">
+            <div class="flex items-end px-4 border-b border-slate-200" style="height:45px; margin-top:8px;">
+              <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider pb-2">Project</span>
+            </div>
+            <div id="nameRows" class="px-4 pb-4"></div>
+          </div>
+
+          <!-- Product column -->
+          <div style="width:130px;">
+            <div class="flex items-end px-4 border-b border-slate-200" style="height:45px; margin-top:8px;">
+              <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider pb-2">Product</span>
+            </div>
+            <div id="productRows" class="px-4 pb-4"></div>
+          </div>
+
+        </div>
+
+        <!-- Scrollable chart -->
+        <div class="chart-scroll flex-1">
+          <div id="ganttWrap" class="relative" style="min-width:500px;">
+            <div id="xAxis" class="relative border-b border-slate-200 mx-6" style="height:36px; margin-top:8px;"></div>
+            <div id="ganttRows" class="relative px-6 pb-4"></div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Project data table -->
+      <div class="border-t border-slate-200 px-6 pt-5 pb-6">
+        <h2 class="text-xs font-semibold text-slate-400 uppercase tracking-widest mb-4">All Projects</h2>
+        <div class="overflow-x-auto">
+          <table id="projectTable" class="w-full text-sm min-w-[480px]">
+            <thead>
+              <tr class="text-slate-400 text-xs uppercase tracking-wider">
+                <th class="text-left pb-3 pr-4 font-semibold" style="padding-left:0;">Project</th>
+                <th class="text-left pb-3 pr-4 font-semibold">Product</th>
+                <th class="text-left pb-3 pr-4 font-semibold">Delivery Date</th>
+                <th class="text-left pb-3 pr-4 font-semibold">Return Date</th>
+                <th class="text-left pb-3 pr-4 font-semibold">Duration</th>
+                <th class="pb-3"></th>
+              </tr>
+            </thead>
+            <tbody id="projectTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Create Modal -->
+  <div id="createModal" class="hidden fixed inset-0 z-50 flex items-center justify-center px-4"
+       style="background:rgba(0,0,0,0.6); backdrop-filter:blur(4px);">
+    <div class="bg-white rounded-3xl shadow-2xl w-full max-w-sm px-6 py-8">
+      <h2 class="text-lg font-extrabold text-indigo-950 mb-1">Create New Project</h2>
+      <p class="text-sm text-slate-500 mb-6">Fill in the details for the new project</p>
+
+      <div class="mb-4">
+        <label class="block text-sm font-semibold text-slate-800 mb-1.5">
+          Project Name <span class="text-red-500">*</span>
+        </label>
+        <input id="createProject" type="text" autocomplete="off" placeholder="Enter project name..."
+          class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-slate-800 text-base
+                 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500 focus:border-transparent"
+          style="min-height:44px;">
+        <p id="createProjectError" class="hidden mt-1.5 text-xs text-red-500">⚠️ Project name is required</p>
+      </div>
+
+      <div class="mb-4">
+        <label class="block text-sm font-semibold text-slate-800 mb-1.5">Product</label>
+        <input id="createProduct" type="text" autocomplete="off" placeholder="Enter product name..."
+          class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-slate-800 text-base
+                 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500 focus:border-transparent"
+          style="min-height:44px;">
+      </div>
+
+      <div class="mb-4">
+        <label class="block text-sm font-semibold text-slate-800 mb-1.5">Delivery Date</label>
+        <div class="relative">
+          <span class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">📅</span>
+          <input id="createDelivery" type="date"
+            class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-black text-base
+                   focus:outline-none focus:ring-2 focus:ring-violet-500 focus:border-transparent">
+        </div>
+      </div>
+
+      <div class="mb-6">
+        <label class="block text-sm font-semibold text-slate-800 mb-1.5">Return Date</label>
+        <div class="relative">
+          <span class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">🔄</span>
+          <input id="createReturn" type="date"
+            class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-black text-base
+                   focus:outline-none focus:ring-2 focus:ring-violet-500 focus:border-transparent">
+        </div>
+        <p id="createDateError" class="hidden mt-1.5 text-xs text-red-500">⚠️ Return date cannot be before delivery date</p>
+      </div>
+
+      <div class="flex gap-3">
+        <button onclick="saveCreate()"
+          class="flex-1 py-3 rounded-xl text-white font-bold text-sm transition"
+          style="background:linear-gradient(135deg,#7c3aed,#4f46e5);">
+          Create Project
+        </button>
+        <button onclick="closeCreateModal()"
+          class="px-5 py-3 rounded-xl bg-slate-100 text-slate-700 font-semibold text-sm hover:bg-slate-200 transition">
+          Cancel
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edit Modal -->
+  <div id="editModal" class="hidden fixed inset-0 z-50 flex items-center justify-center px-4"
+       style="background:rgba(0,0,0,0.6); backdrop-filter:blur(4px);">
+    <div class="bg-white rounded-3xl shadow-2xl w-full max-w-sm px-6 py-8">
+      <h2 class="text-lg font-extrabold text-indigo-950 mb-1">Edit Project</h2>
+      <p id="editProjectName" class="text-sm text-slate-500 mb-6 truncate"></p>
+
+      <div class="mb-4">
+        <label class="block text-sm font-semibold text-slate-800 mb-1.5">Product</label>
+        <input id="editProduct" type="text" autocomplete="off" placeholder="Enter product name..."
+          class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-slate-800 text-base
+                 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500 focus:border-transparent">
+      </div>
+
+      <div class="mb-4">
+        <label class="block text-sm font-semibold text-slate-800 mb-1.5">Delivery Date</label>
+        <div class="relative">
+          <span class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">📅</span>
+          <input id="editDelivery" type="date"
+            class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-black text-base
+                   focus:outline-none focus:ring-2 focus:ring-violet-500 focus:border-transparent">
+        </div>
+      </div>
+
+      <div class="mb-6">
+        <label class="block text-sm font-semibold text-slate-800 mb-1.5">Return Date</label>
+        <div class="relative">
+          <span class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">🔄</span>
+          <input id="editReturn" type="date"
+            class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-black text-base
+                   focus:outline-none focus:ring-2 focus:ring-violet-500 focus:border-transparent">
+        </div>
+        <p id="editDateError" class="hidden mt-1.5 text-xs text-red-500">⚠️ Return date cannot be before delivery date</p>
+      </div>
+
+      <div class="flex gap-3">
+        <button onclick="saveEdit()"
+          class="flex-1 py-3 rounded-xl text-white font-bold text-sm transition"
+          style="background:linear-gradient(135deg,#7c3aed,#4f46e5);">
+          Save
+        </button>
+        <button onclick="closeEditModal()"
+          class="px-5 py-3 rounded-xl bg-slate-100 text-slate-700 font-semibold text-sm hover:bg-slate-200 transition">
+          Cancel
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <p class="mt-6 text-xs text-slate-400 text-center">Materials App</p>
+
+  <script>
+    const COLORS = [
+      '#7c3aed', '#2563eb', '#059669', '#d97706',
+      '#dc2626', '#0891b2', '#db2777', '#65a30d',
+    ];
+
+    const DAY_MS = 86400000;
+
+    function toDay(str) {
+      if (!str) return null;
+      const [y, m, d] = str.split('-').map(Number);
+      return new Date(Date.UTC(y, m - 1, d));
+    }
+
+    function fmt(dateObj) {
+      if (!dateObj) return '—';
+      return dateObj.toLocaleDateString('en-GB', {
+        day: 'numeric', month: 'short', year: '2-digit', timeZone: 'UTC'
+      });
+    }
+
+    function addDays(dateObj, n) {
+      return new Date(dateObj.getTime() + n * DAY_MS);
+    }
+
+    function diffDays(a, b) {
+      return Math.round((b - a) / DAY_MS);
+    }
+
+    function pct(val, total) {
+      return Math.max(0, Math.min(100, (val / total) * 100));
+    }
+
+    function openCreateModal() {
+      document.getElementById('createProject').value  = '';
+      document.getElementById('createProduct').value  = '';
+      document.getElementById('createDelivery').value = '';
+      document.getElementById('createReturn').value   = '';
+      document.getElementById('createProjectError').classList.add('hidden');
+      document.getElementById('createDateError').classList.add('hidden');
+      document.getElementById('createModal').classList.remove('hidden');
+      setTimeout(() => document.getElementById('createProject').focus(), 50);
+    }
+
+    function closeCreateModal() {
+      document.getElementById('createModal').classList.add('hidden');
+    }
+
+    function saveCreate() {
+      const project    = document.getElementById('createProject').value.trim();
+      const product    = document.getElementById('createProduct').value.trim();
+      const delivery   = document.getElementById('createDelivery').value;
+      const returnDate = document.getElementById('createReturn').value;
+
+      const projErrEl = document.getElementById('createProjectError');
+      const dateErrEl = document.getElementById('createDateError');
+
+      let valid = true;
+      projErrEl.classList.toggle('hidden', !!project);
+      if (!project) valid = false;
+
+      const dateBad = delivery && returnDate && returnDate < delivery;
+      dateErrEl.classList.toggle('hidden', !dateBad);
+      if (dateBad) valid = false;
+
+      if (!valid) return;
+
+      const existing = JSON.parse(localStorage.getItem('projects') || '[]');
+      existing.push({
+        id: Date.now().toString(),
+        project,
+        product: product || null,
+        deliveryDate: delivery   || null,
+        returnDate:   returnDate || null,
+        createdAt: new Date().toISOString(),
+      });
+      localStorage.setItem('projects', JSON.stringify(existing));
+      closeCreateModal();
+      loadAndRender();
+    }
+
+    document.getElementById('createModal').addEventListener('click', function(e) {
+      if (e.target === this) closeCreateModal();
+    });
+
+    // sync return min date with delivery in create modal
+    document.getElementById('createDelivery').addEventListener('change', function() {
+      const ret = document.getElementById('createReturn');
+      ret.min = this.value || '';
+      if (ret.value && ret.value < this.value) ret.value = this.value;
+    });
+
+    let editingId = null;
+
+    function openEditModal(id) {
+      const projects = JSON.parse(localStorage.getItem('projects') || '[]');
+      const p = projects.find(x => x.id === id);
+      if (!p) return;
+      editingId = id;
+      document.getElementById('editProjectName').textContent = p.project;
+      document.getElementById('editProduct').value  = p.product      || '';
+      document.getElementById('editDelivery').value = p.deliveryDate || '';
+      document.getElementById('editReturn').value   = p.returnDate   || '';
+      document.getElementById('editDateError').classList.add('hidden');
+      document.getElementById('editModal').classList.remove('hidden');
+    }
+
+    function closeEditModal() {
+      editingId = null;
+      document.getElementById('editModal').classList.add('hidden');
+    }
+
+    function saveEdit() {
+      const product    = document.getElementById('editProduct').value.trim();
+      const delivery   = document.getElementById('editDelivery').value;
+      const returnDate = document.getElementById('editReturn').value;
+      const errEl      = document.getElementById('editDateError');
+
+      if (delivery && returnDate && returnDate < delivery) {
+        errEl.classList.remove('hidden');
+        return;
+      }
+      errEl.classList.add('hidden');
+
+      const projects = JSON.parse(localStorage.getItem('projects') || '[]');
+      const idx = projects.findIndex(x => x.id === editingId);
+      if (idx !== -1) {
+        projects[idx].product      = product    || null;
+        projects[idx].deliveryDate = delivery   || null;
+        projects[idx].returnDate   = returnDate || null;
+        localStorage.setItem('projects', JSON.stringify(projects));
+      }
+      closeEditModal();
+      loadAndRender();
+    }
+
+    document.getElementById('editModal').addEventListener('click', function(e) {
+      if (e.target === this) closeEditModal();
+    });
+
+    function deleteProject(id) {
+      if (!confirm('Delete this project?')) return;
+      const projects = JSON.parse(localStorage.getItem('projects') || '[]');
+      localStorage.setItem('projects', JSON.stringify(projects.filter(p => p.id !== id)));
+      loadAndRender();
+    }
+
+    function loadAndRender() {
+      const loadingEl = document.getElementById('loadingState');
+      const emptyEl   = document.getElementById('emptyState');
+      const boardEl   = document.getElementById('boardContent');
+
+      ['legend','xAxis','ganttRows','nameRows','productRows','projectTableBody'].forEach(id => {
+        document.getElementById(id).innerHTML = '';
+      });
+      emptyEl.classList.add('hidden');
+      emptyEl.classList.remove('flex');
+      boardEl.classList.add('hidden');
+
+      const projects = JSON.parse(localStorage.getItem('projects') || '[]');
+
+      loadingEl.classList.add('hidden');
+
+      const noDate = projects.filter(p => !p.deliveryDate);
+
+      if (projects.length === 0) {
+        emptyEl.classList.remove('hidden');
+        emptyEl.classList.add('flex');
+        return;
+      }
+
+      boardEl.classList.remove('hidden');
+
+      let minDate = null, maxDate = null;
+      projects.forEach(p => {
+        const d = toDay(p.deliveryDate);
+        const r = toDay(p.returnDate);
+        if (d) {
+          if (!minDate || d < minDate) minDate = d;
+          const end = r || d;
+          if (!maxDate || end > maxDate) maxDate = end;
+        }
+      });
+
+      if (!minDate) {
+        emptyEl.classList.remove('hidden');
+        emptyEl.classList.add('flex');
+        boardEl.classList.add('hidden');
+        return;
+      }
+
+      minDate = addDays(minDate, -2);
+      maxDate = addDays(maxDate, 2);
+      const totalDays = diffDays(minDate, maxDate);
+
+      // Same product → same color
+      const productColorMap = {};
+      let colorIdx = 0;
+      projects.forEach(p => {
+        const key = p.product ? p.product.trim() : `__noProduct__${p.id}`;
+        if (!(key in productColorMap)) {
+          productColorMap[key] = COLORS[colorIdx % COLORS.length];
+          colorIdx++;
+        }
+      });
+      const getColor = p => productColorMap[p.product ? p.product.trim() : `__noProduct__${p.id}`];
+
+      // Legend
+      const legendEl = document.getElementById('legend');
+      projects.forEach(p => {
+        const color = getColor(p);
+        const dot = document.createElement('div');
+        dot.className = 'flex items-center gap-1.5 text-sm text-slate-700';
+        dot.innerHTML = `<span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${color};flex-shrink:0;"></span><span>${p.project}</span>`;
+        legendEl.appendChild(dot);
+      });
+
+      // X-axis
+      const xAxisEl = document.getElementById('xAxis');
+      const labelCount = Math.min(12, Math.max(4, Math.floor(totalDays / 5)));
+      const interval = Math.ceil(totalDays / labelCount);
+
+      for (let i = 0; i <= totalDays; i += interval) {
+        const d = addDays(minDate, i);
+        const label = document.createElement('div');
+        label.style.cssText = `position:absolute;left:${pct(i, totalDays)}%;transform:translateX(-50%);top:0;`;
+        label.className = 'text-xs text-slate-400 select-none whitespace-nowrap';
+        label.textContent = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+        xAxisEl.appendChild(label);
+
+        const tick = document.createElement('div');
+        tick.style.cssText = `position:absolute;left:${pct(i, totalDays)}%;bottom:0;width:1px;height:6px;background:rgba(0,0,0,0.15);`;
+        xAxisEl.appendChild(tick);
+      }
+
+      // Today line
+      const todayUTC = (() => {
+        const n = new Date();
+        return new Date(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()));
+      })();
+      const todayPct = pct(diffDays(minDate, todayUTC), totalDays);
+      const showToday = todayUTC >= minDate && todayUTC <= maxDate;
+
+      const rowsEl    = document.getElementById('ganttRows');
+      const namesEl   = document.getElementById('nameRows');
+      const productsEl = document.getElementById('productRows');
+
+      // Grid lines
+      for (let i = 0; i <= totalDays; i += interval) {
+        const grid = document.createElement('div');
+        grid.style.cssText = `position:absolute;left:${pct(i, totalDays)}%;top:0;bottom:0;width:1px;background:rgba(0,0,0,0.06);pointer-events:none;z-index:0;`;
+        rowsEl.style.position = 'relative';
+        rowsEl.appendChild(grid);
+      }
+
+      if (showToday) {
+        const todayLine = document.createElement('div');
+        todayLine.className = 'today-line';
+        todayLine.style.left = `${todayPct}%`;
+        todayLine.innerHTML = `<div class="today-label">Today</div>`;
+        rowsEl.appendChild(todayLine);
+      }
+
+      const tableBody = document.getElementById('projectTableBody');
+
+      projects.forEach(p => {
+        const color    = getColor(p);
+        const delivery = toDay(p.deliveryDate);
+        const ret      = toDay(p.returnDate);
+
+        // Name column
+        const nameCell = document.createElement('div');
+        nameCell.className = 'name-cell name-cell-sep';
+        nameCell.innerHTML = `
+          <span class="dot" style="background:${color};"></span>
+          <span class="text-sm font-semibold text-slate-700 truncate" title="${p.project}">${p.project}</span>
+        `;
+        namesEl.appendChild(nameCell);
+
+        // Product column
+        const productCell = document.createElement('div');
+        productCell.className = 'name-cell name-cell-sep';
+        productCell.innerHTML = `<span class="text-sm text-slate-500 truncate" title="${p.product || ''}">${p.product || '<span class=\'text-slate-300\'>—</span>'}</span>`;
+        productsEl.appendChild(productCell);
+
+        // Chart row
+        const row = document.createElement('div');
+        row.className = 'gantt-row flex items-center relative';
+        row.style.height = '52px';
+
+        const rowBg = document.createElement('div');
+        rowBg.className = 'gantt-row-bg absolute inset-0 rounded-lg transition-colors';
+        row.appendChild(rowBg);
+
+        const chartArea = document.createElement('div');
+        chartArea.className = 'relative flex-1';
+        chartArea.style.height = '52px';
+
+        if (!delivery) {
+          const noDateLabel = document.createElement('div');
+          noDateLabel.className = 'absolute inset-0 flex items-center';
+          noDateLabel.innerHTML = `<span class="text-xs text-slate-400 italic">No date</span>`;
+          chartArea.appendChild(noDateLabel);
+        } else if (!ret) {
+          const leftPct = pct(diffDays(minDate, delivery), totalDays);
+          const point = document.createElement('div');
+          point.className = 'gantt-point';
+          point.style.cssText = `left:${leftPct}%;background:${color};`;
+          point.title = `${p.project}${p.product ? '\n' + p.product : ''}\nDelivery: ${fmt(delivery)}`;
+          chartArea.appendChild(point);
+        } else {
+          const leftPct  = pct(diffDays(minDate, delivery), totalDays);
+          const widthPct = pct(diffDays(delivery, ret), totalDays);
+          const days = diffDays(delivery, ret);
+
+          const bar = document.createElement('div');
+          bar.className = 'gantt-bar';
+          bar.style.cssText = `left:${leftPct}%;width:${Math.max(widthPct, 0.5)}%;background:${color};`;
+          bar.title = `${p.project}\nDelivery: ${fmt(delivery)}\nReturn: ${fmt(ret)}\nDuration: ${days} days`;
+          const barLabel = p.product ? `${p.product} · ${days}d` : `${days}d`;
+          bar.innerHTML = `<span>${barLabel}</span>`;
+          chartArea.appendChild(bar);
+        }
+
+        row.appendChild(chartArea);
+        rowsEl.appendChild(row);
+
+        const sep = document.createElement('div');
+        sep.className = 'border-b border-slate-100';
+        rowsEl.appendChild(sep);
+
+        // Table row
+        const days = (delivery && ret) ? diffDays(delivery, ret) : null;
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td style="padding-left:0;">
+            <div class="flex items-center">
+              <span class="dot" style="background:${color};"></span>
+              <span class="text-slate-800 font-semibold">${p.project}</span>
+            </div>
+          </td>
+          <td class="text-slate-600">${p.product || '—'}</td>
+          <td class="text-slate-600">${fmt(delivery)}</td>
+          <td class="text-slate-600">${fmt(ret)}</td>
+          <td class="text-slate-500 pr-4">${days !== null ? `${days} days` : '—'}</td>
+          <td class="text-right whitespace-nowrap">
+            <button
+              onclick="openEditModal('${p.id}')"
+              class="px-3 py-1.5 rounded-lg text-xs font-semibold text-violet-500 hover:bg-violet-500/20 transition mr-1"
+              title="Edit project"
+            >Edit</button>
+            <button
+              onclick="deleteProject('${p.id}')"
+              class="px-3 py-1.5 rounded-lg text-xs font-semibold text-red-400 hover:bg-red-500/20 transition"
+              title="Delete project"
+            >Delete</button>
+          </td>
+        `;
+        tableBody.appendChild(tr);
+      });
+
+      if (noDate.length > 0) {
+        const note = document.createElement('p');
+        note.className = 'text-xs text-slate-400 mt-3 text-right';
+        note.textContent = `* ${noDate.length} project(s) have no delivery date and are not shown in the chart`;
+        rowsEl.appendChild(note);
+      }
+    }
+
+    loadAndRender();
+  </script>
+</body>
+</html>
