@@ -1,0 +1,5 @@
+{
+  "redirects": [
+    { "source": "/", "destination": "/board.html", "permanent": false }
+  ]
+}
